@@ -5,14 +5,14 @@ A native Android app that loads the latest spaceflight news from the public [Spa
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)
 ![Android](https://img.shields.io/badge/Android-minSdk_24-3DDC84?logo=android&logoColor=white)
-![Retrofit](https://img.shields.io/badge/Retrofit-Moshi-48B983)
+![Ktor](https://img.shields.io/badge/Ktor-Ktorfit-087CFA)
 
 ## Features
 
 - Feed of the 20 newest articles (`LazyColumn` with stable keys): image cards loaded with Coil, title and source
 - Pull-to-refresh (`PullToRefreshBox`)
 - Full set of UI states: loading spinner, empty state, a full-screen error with **Retry**, and a snackbar when a refresh fails while posts are already on screen
-- HTTP logging only in debug builds (`BuildConfig.DEBUG`)
+- HTTP logging (Ktor `Logging`, to logcat) only in debug builds (`BuildConfig.DEBUG`)
 
 ## Architecture
 
@@ -21,8 +21,9 @@ Clean architecture with MVVM and unidirectional data flow:
 ```
 ui/        PostsScreen (Compose) ← collects StateFlow<PostsUiState> ← PostsViewModel
 domain/    Post model · PostRepository interface · Resource<Success | Error>
-data/      SpaceflightNewsApi (Retrofit) → DTOs → PostMapper → PostRepositoryImpl
-di/        ServiceLocator: lazily wires OkHttp, Moshi, Retrofit and the repository
+data/      SpaceflightNewsApi (Ktorfit) → DTOs (kotlinx.serialization) → PostMapper → PostRepositoryImpl
+           HttpClientFactory: one place that configures the Ktor HttpClient and Ktorfit
+di/        ServiceLocator: lazily wires the Ktor client (OkHttp engine), Ktorfit and the repository
 ```
 
 - **ViewModel + StateFlow.** A single immutable `PostsUiState` is updated with `update { copy(...) }` and collected with `collectAsStateWithLifecycle()`.
@@ -33,7 +34,7 @@ di/        ServiceLocator: lazily wires OkHttp, Moshi, Retrofit and the reposito
 
 ## Tech stack
 
-Kotlin · Jetpack Compose · Material 3 · AndroidX Lifecycle (ViewModel, `collectAsStateWithLifecycle`) · Kotlin Coroutines & StateFlow · Retrofit · Moshi · OkHttp (logging interceptor) · Coil · Gradle Kotlin DSL with a version catalog
+Kotlin · Jetpack Compose · Material 3 · AndroidX Lifecycle (ViewModel, `collectAsStateWithLifecycle`) · Kotlin Coroutines & StateFlow · Ktor client (OkHttp engine) · Ktorfit · kotlinx.serialization · Coil (Ktor network fetcher) · Gradle Kotlin DSL with a version catalog
 
 ## Run it
 
@@ -43,9 +44,20 @@ Kotlin · Jetpack Compose · Material 3 · AndroidX Lifecycle (ViewModel, `colle
 
 No API key is needed.
 
+## Tests
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+`PostRepositoryImpl` is tested with a real Ktorfit on Ktor's `MockEngine`; `PostsViewModel` with a fake repository.
+
+## Research
+
+- [GTP-27971: Ktor mock responses for demo mode](docs/research/GTP-27971-demo-mode-research.md)
+
 ## Roadmap
 
-- Unit tests for `PostsViewModel` and `PostRepositoryImpl` with a fake repository and `kotlinx-coroutines-test`
 - Compose UI tests for the loading, error and empty states
 - Offline cache with Room, and a details screen with Navigation Compose
 - Hilt for dependency injection
