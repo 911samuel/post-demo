@@ -49,7 +49,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
-    testImplementation(libs.ktor.client.mock)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockwebserver)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -65,6 +64,8 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.ktorfit.lib)
+    // GTP-27971 experiment A only: MockEngine in production code (see docs/research).
+    implementation(libs.ktor.client.mock)
     ksp(libs.ktorfit.ksp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.ktor3)

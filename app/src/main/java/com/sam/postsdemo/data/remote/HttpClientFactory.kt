@@ -2,6 +2,7 @@ package com.sam.postsdemo.data.remote
 
 import de.jensklingenberg.ktorfit.Ktorfit
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.logging.LogLevel
@@ -24,7 +25,11 @@ object HttpClientFactory {
         explicitNulls = false
     }
 
-    fun create(engine: HttpClientEngine, enableLogging: Boolean): HttpClient =
+    fun create(
+        engine: HttpClientEngine,
+        enableLogging: Boolean,
+        configure: HttpClientConfig<*>.() -> Unit = {}
+    ): HttpClient =
         HttpClient(engine) {
             // Non-2xx responses throw ResponseException; the repository maps it to a server error.
             expectSuccess = true
@@ -36,6 +41,7 @@ object HttpClientFactory {
                     level = LogLevel.BODY
                 }
             }
+            configure()
         }
 
     fun createKtorfit(httpClient: HttpClient, baseUrl: String): Ktorfit =
