@@ -1,0 +1,11 @@
+{
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/v4/articles/",
+      "query": { "ordering": "-published_at" },
+      "bodyFile": "responses/articles_latest.json",
+      "delayMs": 400
+    }
+  ]
+}

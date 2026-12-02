@@ -1,0 +1,31 @@
+{
+  "count": 3,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 900001,
+      "title": "[DEMO] Synthetic article served from a bundled recording",
+      "image_url": null,
+      "news_site": "Demo recordings",
+      "summary": "Synthetic data. Not from the live API.",
+      "published_at": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": 900002,
+      "title": "[DEMO] No request reached the backend for this list",
+      "image_url": null,
+      "news_site": "Demo recordings",
+      "summary": "Synthetic data. Not from the live API.",
+      "published_at": "2026-12-01T08:00:00Z"
+    },
+    {
+      "id": 900003,
+      "title": "[DEMO] Third recorded item",
+      "image_url": null,
+      "news_site": "Demo recordings",
+      "summary": "Synthetic data. Not from the live API.",
+      "published_at": "2026-12-01T07:00:00Z"
+    }
+  ]
+}
