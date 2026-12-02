@@ -50,6 +50,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.ktor.client.auth)
     testImplementation(libs.mockwebserver)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
@@ -67,6 +68,8 @@ dependencies {
     // GTP-27971 experiment A only: MockEngine in production code (see docs/research).
     implementation(libs.ktor.client.mock)
     ksp(libs.ktorfit.ksp)
+    // Test-only Ktorfit APIs for the GTP-27971 body experiments.
+    kspTest(libs.ktorfit.ksp)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.ktor3)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

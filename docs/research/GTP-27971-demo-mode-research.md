@@ -26,6 +26,7 @@ GTP-27971 asks for a demo mode in which configured Ktor requests get recorded re
 - The Employee App was analysed read-only (section 3).
 - Five approaches and five third-party libraries were evaluated (section 5).
 - Four approaches were built as isolated experiments, each tested against the acceptance criteria and against stand-ins for the Employee App's crypto and auth layers. That is 43 tests plus a device run (section 7).
+- A second round (2026-12-02) tested the recommended option B against write requests, uploads, redirects, `HttpCache`, auth and the app's error contract. That raised the total to 67 tests (section 7.7).
 
 **Answer.**
 - **[Recommendation] Use a demo routing `HttpClientEngine` (option B).** It wraps the real engine, answers configured requests from bundled recordings, fails closed for everything else in demo mode, and is switched per request by a feature flag.
@@ -36,7 +37,9 @@ GTP-27971 asks for a demo mode in which configured Ktor requests get recorded re
 
 **Main caveats.**
 - B uses Ktor's `@InternalAPI` engine contract (one opt-in).
-- Request-side Ktor plugins still run, so once auth and signing move into Ktor plugins (`EmilHttpClient`) those need a demo guard.
+- Request-side Ktor plugins still run, so once auth and signing move into Ktor plugins (`EmilHttpClient`) those need a demo guard. Without one, an expired token is refreshed at the identity provider even in demo mode (S9).
+- **Recorded error responses do not reproduce the app's typed errors today** (S12, S13). Most Ktorfit APIs get `InvalidTokenException`, `ServerErrorException` and so on from an OkHttp interceptor that B's answers bypass. A recorded 401 arrives as a JSON conversion error instead. Success recordings are unaffected. A team decision is needed (Q10, section 9).
+- With Ktor `HttpCache`, switching demo mode at runtime can serve a cached live response instead of the recording (S7). A demo response could also leak into live mode, which B now prevents (S5, S6).
 - Data protection, which build types get demo mode, and how demo mode is entered are open (section 12).
 
 **Next step.** Decide on the open questions, then run the POC defined in section 11. It is not started.
@@ -304,10 +307,12 @@ Shared design used by every option, implemented in `experiments/common`:
    - The risk is real but small, and Ktor upgrades would catch it through the unit tests.
 8. **Licence and cost.** Our code, plus Ktor (Apache-2.0).
 9. **Limitations.**
-   - The request-side Ktor plugins run (R5).
+   - The request-side Ktor plugins run (R5). The real OAuth plugin may refresh tokens at the identity provider outside Ktor (S9).
    - The engine has to forward `supportedCapabilities` (verified with HttpTimeout, B8) and `close()`.
-   - Logging above the engine reports demo answers as real responses (R7).
-10. **Complexity.** Low.
+   - Logging above the engine reports demo answers as real responses (R7). Mitigated by the `X-Demo-Recording` header, which shows only at `LogLevel.HEADERS`/`ALL`.
+   - Its answers bypass OkHttp-level error mapping, so recorded errors do not become the app's typed exceptions (S12, S13).
+   - It sits below Ktor `HttpCache`, so cached live responses can win over recordings after a runtime switch (S7).
+10. **Complexity.** Low. After round 2 it is about 120 lines: body, host and header matching, marker header, `no-store`, and buffered pass-through.
 
 ### 5.3 Option C: client plugin that short-circuits in `on(Send)`
 1. **How it works.** `createClientPlugin { on(Send) { … } }` returns a synthetic `HttpClientCall` built from the request and a recorded `HttpResponseData` instead of calling `proceed()`.
@@ -327,8 +332,9 @@ Shared design used by every option, implemented in `experiments/common`:
 
 ### 5.4 Option D: OkHttp application interceptor under the Ktor OkHttp engine
 1. **How it works.** An `okhttp3.Interceptor` returns a synthetic `okhttp3.Response` without calling `chain.proceed()`. OkHttp explicitly allows this for application interceptors: https://square.github.io/okhttp/features/interceptors/
-2. **Integration.** It must go **first** in `OkHttpFactory` / `MApiFactory`'s interceptor list.
+2. **Integration.** It must go **before the crypto interceptor** in `OkHttpFactory` / `MApiFactory`'s interceptor list.
    - **[Fact, D5]** Adding it via Ktor's `engine { addInterceptor() }` to a `preconfigured` client appends it *after* the existing interceptors, so the crypto interceptor runs first and fails.
+   - **[Fact, S14]** Placed directly **after** `CheckResponseForErrorInterceptor` and before Gzip/crypto, recorded errors get the same typed exceptions as live ones and crypto is still skipped. No other option can do this in today's stack.
 3. **Dependencies.** None (OkHttp is already present).
 4. **Fit.** It fits the **legacy** stack (it would cover Retrofit too, which no longer counts). It does **not** fit the target stack: it is OkHttp-only, cannot live in KMP `commonMain`, and cannot be used by `EmilHttpClient` on other platforms.
 5. **Security.** If placed first, it bypasses crypto, OAuth and signing (D6). Request-side Ktor plugins still run (D7).
@@ -379,11 +385,13 @@ Each rating is backed by the evidence in sections 5 and 7.
 | Dependencies | − (test artifact in production) | ++ (none) | ++ | ++ | ++ |
 | Licensing and cost | ++ Apache-2.0 | ++ | ++ | ++ | ++ |
 | Testing support | ++ | ++ (tested on MockWebServer as backend) | + | ++ | + |
-| Observability (demo traffic distinguishable) | o | o (needs a marker header, R7) | o | o | − |
+| Observability (demo traffic distinguishable) | o | + (`X-Demo-Recording` implemented, S4) | o | o | − |
+| Error-contract fidelity, today's stack (typed M-Api exceptions) | − (bypassed) | − (bypassed, S12/S13) | − (bypassed) | ++ (when placed after `CheckResponseForErrorInterceptor`, S14) | − |
+| Error-contract fidelity, target Ktor stack (errors mapped in Ktor) | + | ++ (answers pass all Ktor validators) | + | −− (not usable in KMP) | − |
 
 Trade-offs and when an alternative is better:
 - **A** is better if demo mode is decided **once at app start** (for example a dedicated demo login), the team accepts a test artifact in production, and demo sessions are short. In that case its "separate client without auth plugins" property is very attractive.
-- **D** is better as a **stop-gap** if demo mode must also cover the remaining Retrofit screens before their migration finishes. It would be thrown away afterwards.
+- **D** is better if **error states must be demoed in today's stack** (for example a "session expired" flow driven by a recorded 401), because it is the only option whose recorded errors pass through the app's existing error mapping (S14). It would be replaced once error handling moves into Ktor. It is also the stop-gap if the remaining Retrofit screens must be covered before their migration.
 - **C** is never preferable to B: same behaviour, less stable API.
 
 ---
@@ -411,7 +419,7 @@ The docs alone could not answer these questions:
 - **Recordings:** the real bundled `assets/demo` files, which are synthetic data.
 - **Stand-ins for Employee App components** (in `DemoTestHarness.kt`):
   - `FakeCryptoInterceptor`, an OkHttp interceptor that throws "No shared secret key", like `RFC8188CryptoInterceptor`.
-  - `fakeAuthPlugin`, a Ktor `onRequest` plugin that throws "no access token", like `EmilHttpClient`'s `OAuthAuthorizationHeaderPlugin`.
+  - `fakeAuthPlugin`, a Ktor `onRequest` plugin that throws "no access token", standing in for `EmilHttpClient`'s `OAuthAuthorizationHeaderPlugin`. **Correction (round 2):** the real plugin is lenient and skips when there is no auth state, so this stand-in was stricter than reality. See S8–S10 in 7.7.
 
 ### 7.3 Results
 The run on 2026-12-01 passed 43/43 tests: 33 experiment tests plus the 10 app tests from section 4.
@@ -434,7 +442,7 @@ Recording-format tests (`DemoRecordingsTest`, 6 tests):
 - the bundled manifest parses
 
 ### 7.4 Observations and unexpected behaviour
-- **R5 (most important).** Request-side Ktor plugins run before the Send hook and before the engine, so *no* Ktor-level option can skip them. In the target stack, where the OAuth header, signatures and (later) encryption are Ktor plugins, the demo path needs either:
+- **R5 (most important; refined by S8–S10 in 7.7).** Request-side Ktor plugins run before the Send hook and before the engine, so *no* Ktor-level option can skip them. In the target stack, where the OAuth header, signatures and (later) encryption are Ktor plugins, the demo path needs either:
   - a demo-aware guard in those plugins (skip when the request will be answered by a recording), or
   - a separate demo client without them (A-style).
   
@@ -454,10 +462,83 @@ Recording-format tests (`DemoRecordingsTest`, 6 tests):
 | Online, demo off | `RESPONSE: 200` from the live API | logcat |
 
 ### 7.6 Limitations of the experiments
-- They used a single GET endpoint. POST bodies, multipart uploads and recordings that depend on request-body matching were **not** tested.
-- Interaction with Ktor `Auth` (401 refresh), `HttpCache` and `HttpRedirect` was **not** tested.
-- The Employee App components were stand-ins, not the real `RFC8188CryptoInterceptor` / `OAuthAuthorizationHeaderPlugin`.
+- Round 1 used a single GET endpoint and did not test Ktor `Auth`, `HttpCache` or `HttpRedirect`. Round 2 (7.7) closes both gaps for option B. They remain open for A, C and D, which are not recommended.
+- The Employee App components were stand-ins, not the real classes. Round 2 replaced the round-1 auth stand-in with one that copies the real `OAuthAuthorizationHeaderPlugin` logic (7.7).
 - Nothing ran in the Employee App itself (by design).
+
+### 7.7 Round 2: closing gaps 1 and 2 for option B (2026-12-02)
+
+**Why.**
+Round 1 left two gaps:
+- B was untested with write requests and uploads (gap 1).
+- B was untested with the plugins and error handling of the real stack (gap 2).
+
+Before testing, the Employee App was re-read (read-only) to model gap 2 on what it actually does:
+- **[Fact]** `EmilHttpClient` installs `HttpCache`, `HttpTimeout` and its own plugins. There is **no** Ktor `Auth`, `HttpRedirect` customisation, `HttpRequestRetry` or `HttpCallValidator` anywhere in `core`, `emil` or `shared`. Ktor's default redirect-following applies.
+- **[Fact]** The real `OAuthAuthorizationHeaderPlugin` (`emil/.../stack/authorization/`) is **lenient**:
+  - it returns early when there is no authorization or OAuth is not possible;
+  - otherwise it calls `performWithValidTokens`, which refreshes an expired token through **AppAuth's own HTTP client, outside Ktor** (`AuthCodeOAuthAuthorization.kt`).
+  - Round 1's stand-in, which threw "no access token", was stricter than the real plugin.
+- **[Fact]** `CheckResponseForErrorInterceptor` (`core/.../mapi/stack/`) is installed on the NORMAL, LONG_TIMEOUT and UNAUTHORIZED OkHttp clients (`MApiFactory.kt:72-110`, `OkHttpFactory.kt:66`).
+  - It throws typed `HttpException(okhttp3.Response) : IOException` subclasses: `InvalidTokenException` for 401/498, `ServerErrorException` for 500, and so on.
+  - Only 200, 208 and 304 pass. A 201 or 204 becomes `UnexpectedHttpResponseCodeException`.
+  - Most Ktorfit APIs therefore receive these typed exceptions.
+
+**New code.**
+- *Recording format* (`DemoRecordings`): optional `host`, a `requestBody` (JSON compared semantically), `requestBodyContains` (raw substring, for example a multipart file name) and recorded response `headers`. `needsRequestBody()` makes the engine read bodies only when a route for that method and path matches on bodies.
+- *Option B*:
+  - reads bodies of every `OutgoingContent` type;
+  - adds `X-Demo-Recording: <recording>` to every demo answer;
+  - adds `Cache-Control: no-store` by default (`forceNoStore`);
+  - in pass-through, forwards the buffered body instead of the original content (fix for S3).
+- *Tests*:
+  - `DemoRoutingEngineBodiesTest` (9) and `DemoRoutingEngineStackTest` (13), both for B;
+  - `DemoOkHttpInterceptorErrorContractTest` (2), for D as a comparison;
+  - a test-only Ktorfit `DemoWriteApi` (POST/PUT/DELETE/multipart), processed with `kspTest`.
+- *Stand-ins added to `DemoTestHarness.kt`*:
+  - `FakeAuthState` + `realisticOAuthPlugin`, which copy the real plugin logic;
+  - `FakeCheckResponseForErrorInterceptor` + `Fake*Exception`, which copy the real status mapping and exception shape.
+
+**Results.**
+67/67 tests pass, lint shows 0 errors, and the device re-check shows the `[DEMO]` feed with airplane mode on.
+
+| # | Gap | Scenario | Result |
+|---|---|---|---|
+| S1 | 1 | POST JSON body selects the recording by **semantic** JSON equality (manifest key order differs from Ktorfit's) | ✅ recorded 201 decoded. Backend 0 |
+| S1b | 1 | A different body selects a different recording (422). A body matching nothing fails closed (503) | ✅ / ✅ |
+| S2 | 1 | PUT with a path parameter. DELETE gets a recorded 204 with no body | ✅ Marker header `DELETE /v4/reports/7/` present |
+| S2b | 1 | Multipart upload (64 KB file) matched on `filename="report.pdf"` | ✅ Backend 0 |
+| S3 | 1 | **Pass-through after reading a one-shot stream body for matching** | ❌→✅ **Bug found:** the backend received **0 bytes**, silently. Fixed by forwarding the buffered body. Test now asserts an intact body and a single `writeTo` |
+| S3b | 1 | Pass-through re-sends a multipart body intact. A body is **not read** when no route needs it (stream `writeTo` count 0) | ✅ / ✅ |
+| S4 | 2 | Recorded 302 to a configured path is followed and served from recordings | ✅ Backend 0 |
+| S4b | 2 | Recorded 302 to **another host** | ✅ Fail-closed 503 (host matching). No DNS lookup |
+| S4c | 2 | Demo off: live redirect followed unchanged | ✅ 2 live requests |
+| S5 | 2 | `HttpCache` + recording with `Cache-Control: max-age=60`, no `no-store`, then switch demo **off** | ❌ **Demo data served in live mode** from the cache. Backend 0 |
+| S6 | 2 | Same with forced `no-store` (now the default) | ✅ Live data after the switch |
+| S7 | 2 | Cached **live** response (`max-age=60`), then switch demo **on** | ❌ **Cached live data served instead of the recording.** No network, so AC2 holds, but the recording is ignored. The engine cannot fix this (the cache answers above it) |
+| S8 | 2 | Real-style OAuth plugin, no auth state | ✅ Skips silently. Demo works, 0 identity-provider calls |
+| S9 | 2 | Real-style OAuth plugin, **logged in with an expired token** | ❌ Demo data returned and backend 0, but **1 refresh call to the identity provider** (outside Ktor) |
+| S10 | 2 | Same, with the plugin skipped while demo is on (valid only with fail-closed) | ✅ 0 identity-provider calls |
+| S11 | 2 | Ktor `Auth` bearer (future-proofing): recorded 401 | ✅ One refresh. The refresh call goes through the same client, is answered fail-closed, and the final result is 401. Backend 0 |
+| S12 | 2 | Live 401 through the error-mapping stand-in | ✅ `FakeInvalidTokenException` (an `IOException`, delivered unwrapped) |
+| S13 | 2 | **Recorded 401 in demo mode** with the same client | ❌ **No typed exception.** The error body is decoded as the success DTO, so `JsonConvertException` (not an `IOException`). A live 204 is `UnexpectedHttpResponseCode` but a recorded 204 is a success |
+| S14 | 2 | Option D placed after the error interceptor and before crypto (comparison) | ✅ Recorded 401 becomes the **same** typed exception as live. Crypto 0 calls. Recorded 200 decodes normally |
+
+**Observations.**
+- **S3** was a real data-loss bug that unit tests with re-readable bodies would never show. Any engine that inspects bodies must buffer once and reuse the buffer.
+- **S5/S7**: a runtime switch and a response cache above the engine do not mix. `no-store` fixes the demo→live direction. The live→demo direction needs the cache cleared when demo mode changes, or the switch applied only at client creation (app restart). This affects the target stack (`EmilHttpClient` has `HttpCache`). OkHttp's disk cache is below B and not involved.
+- **S9** corrects R5. The real plugin does not *fail* in demo mode, but it can still contact the identity provider. With fail-closed, "skip auth while demo is on" is safe and trivial (S10). With pass-through it is not, because unmatched requests then need real tokens.
+- **S12–S14** are the most consequential round-2 finding.
+  - The app's error contract lives in OkHttp **below** the Ktor engine, and the typed exceptions require an `okhttp3.Response`.
+  - Success recordings behave identically under B. Error recordings do not.
+  - D, placed after the error interceptor, preserves the contract. That is the only thing D does better than B, and only until error handling moves into Ktor (`EmilHttpClient`'s comment lists "Exceptions / Error Handling" as missing).
+- The `X-Demo-Recording` header is present (asserted in S2), but Ktor `Logging` at `LogLevel.BODY` does not print headers. Use `HEADERS`/`ALL` in debug to see it in logcat.
+
+**Still not tested.**
+- `HttpRequestRetry`: not used by the Employee App, but with it fail-closed 503s would be retried.
+- `HttpTimeout` in combination with `delayMs`.
+- Very large uploads (a full in-memory buffer when a body route exists).
+- Concurrent requests during a switch.
 
 ---
 
@@ -471,8 +552,11 @@ Recording-format tests (`DemoRecordingsTest`, 6 tests):
 | Demo traffic mistaken for real (logs, Dynatrace, crash reports) | Operational | Medium | Marker header (R7). Suppress metrics in demo mode (the DYNATRACE client). |
 | `@InternalAPI` engine contract changes in a Ktor upgrade (B) | Maintenance | Low–Medium | Contract tests (this suite) run on every Ktor bump; the change is about 50 lines. |
 | Recordings drift from the real API | Maintenance | Medium | Decode recordings with the production DTOs in a unit test (as `DemoRecordingsTest` + R1 do). Optional CI job that re-records from Test. |
-| Response caches mix demo and live data after a switch | Correctness | Low | Demo responses send `Cache-Control: no-store`. OkHttp's disk cache is not involved for B (above it). |
-| Ktor plugins not designed for demo mode (R5) | Architecture | Medium | One shared "will this request be served from a recording?" check, used by the engine and the sensitive plugins. |
+| Response caches mix demo and live data after a switch | Correctness | Medium (verified, S5/S7) | Demo→live: `Cache-Control: no-store` on demo answers (implemented, S6). Live→demo: clear Ktor `HttpCache` when demo mode changes, or apply the switch only at client creation. OkHttp's disk cache is below B and not involved. |
+| Ktor plugins not designed for demo mode (R5) | Architecture | Medium | With fail-closed: skip sensitive plugins while demo mode is on (S10). With pass-through: a shared "will this request be served from a recording?" check. |
+| Identity provider contacted in demo mode by a token refresh outside Ktor (S9) | Security / AC2 | Medium (target stack only; today OAuth is an OkHttp interceptor below B) | Skip the OAuth plugin while demo mode is on (S10). Do not keep a real auth state when entering demo mode (GTP-27635). |
+| Recorded errors differ from live errors (S12/S13) | Correctness | Medium–High if error flows are demoed; none for success-only recordings | Choose one (Q10): success-only recordings for now; or map demo errors in Ktor to the same exceptions (needs a synthetic `okhttp3.Response`); or use D placed after `CheckResponseForErrorInterceptor` for today's stack (S14). |
+| Engine reads a one-shot body and forwards an empty one (S3) | Data loss | High if missed; fixed | Buffer once and forward the buffer (implemented). Keep the regression test. |
 | Non-Ktor traffic (Coil images, WebSocket, legacy Retrofit, UploadWorker) is not covered | Scope | Medium | Out of scope for this ticket; list for GTP-27635 (Q8). |
 
 ---
@@ -494,8 +578,14 @@ Why B over the others:
 
 Accepted trade-offs:
 - `@OptIn(InternalAPI::class)` on one class.
-- Request-side Ktor plugins still run, so the target stack's auth and signature plugins need a demo guard (R5).
-- About 50 lines of our own code to maintain, instead of a library.
+- Request-side Ktor plugins still run, so the target stack's auth and signature plugins need a demo guard (R5, S9, S10).
+- About 120 lines of our own code to maintain, instead of a library.
+
+Round 2 (7.7) **confirms B for success responses**: writes, uploads, redirects, `HttpCache` with `no-store`, and Ktor `Auth`.
+It also exposes **one decision the team must make before the POC** (Q10): **must error states be demoed with today's stack?**
+- **No** (success-only recordings for now): **B as recommended.** Recorded errors are left out of the first manifests.
+- **Yes, later**: B, plus mapping demo errors to the app's exceptions once error handling moves into Ktor.
+- **Yes, now**: B for KMP/`EmilHttpClient`, **plus** a D-style interceptor placed after `CheckResponseForErrorInterceptor` for the OkHttp-backed Ktorfit clients (S14). Both adapters share `DemoRecordings`. This costs two code paths until the migration finishes.
 
 Rejected: C (unstable internals, no advantage over B), D (OkHttp-only, ordering-fragile, wrong direction for the migration), E (not through Ktor), all third-party libraries (test-oriented and OkHttp-only).
 A stays a valid fallback if the team decides demo mode is chosen only at app start and accepts `ktor-client-mock` in production.
@@ -525,11 +615,13 @@ None of this has been implemented in the Employee App. It is the proposed shape 
    - Synthetic data only.
 5. **Security stack interaction.**
    - Today: nothing to change. The OkHttp crypto, OAuth and signing interceptors sit below the engine and are skipped (R4).
-   - Target stack: `OAuthAuthorizationHeaderPlugin`, `SignaturePlugin` and any future crypto plugin check `demoSwitch.isEnabled && recordings.matches(request)` and skip. Alternatively, the demo engine marks the request with an attribute in an early `onRequest` plugin.
-6. **Error handling and observability.**
-   - Responses carry `X-Demo-Recording`.
+   - Target stack: with fail-closed, `OAuthAuthorizationHeaderPlugin`, `SignaturePlugin` and any future crypto plugin skip while `demoSwitch.isEnabled` (S10). This also prevents token refresh at the identity provider (S9). With pass-through they would need a per-request "served from a recording?" check instead.
+6. **Error handling, caching and observability.**
+   - Responses carry `X-Demo-Recording` (implemented). Use Ktor `Logging` at `HEADERS` or higher in debug to see it.
    - A missing recording surfaces as a clear `DemoRecordingException`, not a generic network error.
    - Fail-closed 503 for unconfigured requests.
+   - Recorded errors: see Q10. Do **not** record 4xx/5xx (or 201/204 on NORMAL/LONG_TIMEOUT/UNAUTHORIZED clients) until it is decided, because they would not match live behaviour (S13).
+   - `HttpCache` (`EmilHttpClient`): demo answers are `no-store` (implemented). Clear the cache when the demo flag changes (S7).
 7. **Docs.**
    - Add a "Demo mode / recordings" section to `docs/context/patterns.md`.
    - Add an ADR for introducing a custom engine (a new pattern, so it needs team agreement per the engineering standards).
@@ -561,12 +653,13 @@ Ktorfit API → HttpClient(ContentNegotiation) → DemoRoutingEngine ─┬─ d
 2. AC2: demo on → `MockWebServer` backend gets 0 requests, including an unconfigured endpoint (503). On the device: airplane mode plus demo shows data.
 3. AC3: demo off → existing repository tests stay green with no changes. Byte-for-byte identical behaviour for live requests (same interceptors, same headers).
 4. ENCRYPTED endpoint in demo mode with **no VPN encryption key and no OAuth token** → succeeds, and the crypto and OAuth interceptors are never called.
-5. Runtime switch via the developer menu without an app restart.
-6. A missing or malformed recording gives a clear error; a recorded 4xx/5xx is handled like a real error.
+5. Runtime switch via the developer menu without an app restart. Live data is shown again after switching off (no cache leak), and the recording is shown after switching on (cache cleared).
+6. A missing or malformed recording gives a clear error. Recorded errors follow the Q10 decision: either none are recorded, or a recorded 401 produces the same exception as a live 401.
 7. Release build: recordings absent and the flag off (APK inspection).
+8. SickLeave submit (POST, ENCRYPTED) in demo mode is matched on its JSON body and returns the recorded result. Backend 0.
 
 **Success criteria**
-- All seven scenarios pass in CI.
+- All eight scenarios pass in CI.
 - Kover coverage ≥ 80 % on the new code.
 - Lint clean.
 - Device evidence (screenshots and logcat) for scenarios 2, 4 and 5.
@@ -575,7 +668,7 @@ Ktorfit API → HttpClient(ContentNegotiation) → DemoRoutingEngine ─┬─ d
 **Out of scope**
 - Entering demo mode from login (GTP-27635).
 - Coil, the WebSocket, `UploadWorker`, Retrofit and Dynatrace.
-- POST/multipart body matching.
+- Multipart uploads in the Employee App (proven in post-demo, S2b/S3b; not needed for the two POC endpoints).
 - Recording tooling.
 - Ktor-plugin auth gating (needed only once `EmilHttpClient` is adopted; design only).
 
@@ -594,3 +687,5 @@ Ktorfit API → HttpClient(ContentNegotiation) → DemoRoutingEngine ─┬─ d
 | Q7 | Data protection and works council: must recordings be synthetic? Who signs off? (The ticket fields are empty.) | Datenschutz / Betriebsrat contact |
 | Q8 | Are images, WebSocket (ZeTaP), uploads and Dynatrace in scope for the demo-mode epic? | PO |
 | Q9 | Is one `@OptIn(InternalAPI::class)` acceptable under team rules (ADR)? | Android team |
+| Q10 | Must demo mode show **error states** (expired session, server error) with today's OkHttp-based error handling? This decides B alone vs B plus a D-style adapter (section 9, S12–S14). | PO / QA lead |
+| Q11 | Must demo mode switch **at runtime**, or is an app restart acceptable? A restart avoids the `HttpCache` mixing in S7. | PO / Android team |
