@@ -1,17 +1,19 @@
 package com.sam.postsdemo.data.dto
 
-import com.squareup.moshi.Json
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class ArticlesResponseDto(
-    @Json(name = "count")
+    @SerialName("count")
     val count: Int,
 
-    @Json(name = "next")
-    val next: String?,
+    @SerialName("next")
+    val next: String? = null,
 
-    @Json(name = "previous")
-    val previous: String?,
+    @SerialName("previous")
+    val previous: String? = null,
 
-    @Json(name = "results")
+    @SerialName("results")
     val results: List<ArticleDto>
 )

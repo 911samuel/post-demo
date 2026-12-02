@@ -1,23 +1,25 @@
 package com.sam.postsdemo.data.dto
 
-import com.squareup.moshi.Json
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class ArticleDto(
-    @Json(name = "id")
+    @SerialName("id")
     val id: Int,
 
-    @Json(name = "title")
+    @SerialName("title")
     val title: String,
 
-    @Json(name = "image_url")
-    val imageUrl: String?,
+    @SerialName("image_url")
+    val imageUrl: String? = null,
 
-    @Json(name = "news_site")
-    val newsSite: String?,
+    @SerialName("news_site")
+    val newsSite: String? = null,
 
-    @Json(name = "summary")
-    val summary: String?,
+    @SerialName("summary")
+    val summary: String? = null,
 
-    @Json(name = "published_at")
-    val publishedAt: String?
+    @SerialName("published_at")
+    val publishedAt: String? = null
 )

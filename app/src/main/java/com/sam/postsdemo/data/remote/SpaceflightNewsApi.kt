@@ -1,8 +1,8 @@
 package com.sam.postsdemo.data.remote
 
 import com.sam.postsdemo.data.dto.ArticlesResponseDto
-import retrofit2.http.GET
-import retrofit2.http.Query
+import de.jensklingenberg.ktorfit.http.GET
+import de.jensklingenberg.ktorfit.http.Query
 
 interface SpaceflightNewsApi {
 

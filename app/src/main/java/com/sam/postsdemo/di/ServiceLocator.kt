@@ -1,48 +1,32 @@
 package com.sam.postsdemo.di
 
 import com.sam.postsdemo.BuildConfig
+import com.sam.postsdemo.data.remote.HttpClientFactory
 import com.sam.postsdemo.data.remote.SpaceflightNewsApi
+import com.sam.postsdemo.data.remote.createSpaceflightNewsApi
 import com.sam.postsdemo.data.repository.PostRepositoryImpl
 import com.sam.postsdemo.domain.repository.PostRepository
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
-import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
 
 object ServiceLocator {
 
-    private val loggingInterceptor: HttpLoggingInterceptor by lazy {
-        HttpLoggingInterceptor().apply {
-            level = (if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE)
-        }
+    private val httpClient: HttpClient by lazy {
+        HttpClientFactory.create(
+            engine = OkHttp.create(),
+            enableLogging = BuildConfig.DEBUG
+        )
     }
 
-    private val okHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .addInterceptor(loggingInterceptor)
-            .build()
-    }
-
-    private val moshi: Moshi by lazy {
-        Moshi.Builder()
-            // Required for Moshi to understand Kotlin data classes,
-            // default values and non-null types via reflection.
-            .add(KotlinJsonAdapterFactory())
-            .build()
-    }
-
-    private val retrofit: Retrofit by lazy {
-        Retrofit.Builder()
-            .baseUrl(SpaceflightNewsApi.BASE_URL)
-            .client(okHttpClient)
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
-            .build()
+    // Coil gets its own Ktor client so image bytes are not body-logged (see PostsDemoApp).
+    val imageHttpClient: HttpClient by lazy {
+        HttpClientFactory.create(engine = OkHttp.create(), enableLogging = false)
     }
 
     private val api: SpaceflightNewsApi by lazy {
-        retrofit.create(SpaceflightNewsApi::class.java)
+        HttpClientFactory
+            .createKtorfit(httpClient, SpaceflightNewsApi.BASE_URL)
+            .createSpaceflightNewsApi()
     }
 
     val postRepository: PostRepository by lazy {
