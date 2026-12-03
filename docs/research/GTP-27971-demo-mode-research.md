@@ -41,6 +41,7 @@ Labels used below: **[Fact]** = checked in code or official docs. **[Assumption]
 - Studied the Employee App without changing it (section 3).
 - Compared five approaches and five ready-made libraries (sections 5–6).
 - Built four approaches and tested them: 67 automated tests, plus a run on a phone emulator (section 7).
+- Built every benefit of the chosen option B into the running app, including an on-screen demo switch, and tested each one: 75 tests in total (section 7.4).
 
 **[Recommendation] Option B: a "demo switch" engine inside Ktor.** It sits in front of the real network. In demo mode it answers from the sample files, or blocks the request. With demo mode off, it passes every request on unchanged.
 - It meets all three ticket rules.
@@ -257,7 +258,7 @@ Branch `feature/GTP-27971-demo-mode-experiments` ([PR #2](https://github.com/911
 ### 7.1 How we tested
 - **The app's real setup:** Ktor, Ktorfit and the real API interface.
 - **A fake backend:** OkHttp `MockWebServer`. Its request counter proves rule 2 (0 requests) and rule 3 (1 request).
-- **The real sample files** from `assets/demo` (made-up data).
+- **The real sample files** from `app/src/debug/assets/demo` (made-up data, debug builds only).
 - **Copies of Employee App parts:** a fake encryption step that fails without a key, a login plugin that copies the real one's logic, and an error check that copies the real status-to-error mapping.
 
 ### 7.2 Round 1: all options (2026-12-01)
@@ -301,6 +302,34 @@ Branch `feature/GTP-27971-demo-mode-experiments` ([PR #2](https://github.com/911
 **Total:** 67/67 tests pass, lint has 0 errors, and the emulator still shows the `[DEMO]` feed in airplane mode.
 
 **Correction to round 1:** in round 1 our fake login plugin threw an error when there was no token. The real plugin is gentler: it skips. The real risk is the token refresh described above.
+
+### 7.4 Round 3: every benefit of option B, in the running app (2026-12-03)
+
+Goal: every benefit we claim for B is built into post-demo and has a test. No benefit is only a claim.
+
+| Benefit we claim for B | In the app | Proved by |
+|---|---|---|
+| Rule 1: configured request gets its sample through Ktor | ✅ | `DemoRoutingEngineTest` (AC1); emulator |
+| Rule 2: nothing reaches the backend; unknown requests blocked (503) | ✅ | `DemoRoutingEngineTest` (AC2); emulator in airplane mode |
+| Rule 3: demo off works like before | ✅ | `DemoRoutingEngineTest` (AC3); emulator |
+| **Switch on and off while the app runs** | ✅ **new:** a "Demo mode" switch at the top of the screen (debug builds only). It flips the switch and reloads the list; old posts are cleared first so live and demo data never mix | `PostsViewModelTest` (4 new tests); emulator: live → demo → live with no restart |
+| Encryption and login in OkHttp are skipped | ✅ (engine below Ktor) | `DemoRoutingEngineTest` (fake encryption step never runs) |
+| **Works in shared KMP code** | ✅ **new:** engine and sample reader import only Ktor, kotlinx and Kotlin. Fixed one JVM-only use: `@Volatile` now comes from `kotlin.concurrent` | `DemoRoutingEngineBenefitsTest` (fails on any `java.`/`android.` use; it caught the `@Volatile`) |
+| **No memory growth** | ✅ | `DemoRoutingEngineBenefitsTest`: the engine has no list or map fields; 200 demo calls, backend 0 |
+| **Fake delay so loading screens show** | ✅ (400 ms from the manifest) | `DemoRoutingEngineBenefitsTest`: call takes ≥ 400 ms |
+| **No sample files in release builds** | ✅ **new:** samples moved to `app/src/debug/assets/demo` | `DemoRoutingEngineBenefitsTest`; release APK checked: 0 sample files (debug APK: 2) |
+| Marker header `X-Demo-Recording` | ✅ | `DemoRoutingEngineStackTest`, `DemoRoutingEngineBodiesTest` |
+| Samples are "do not cache" | ✅ | `DemoRoutingEngineStackTest` |
+| POST/PUT/DELETE, body matching, uploads, redirects | ✅ | `DemoRoutingEngineBodiesTest`, `DemoRoutingEngineStackTest` |
+| Clear error for a missing sample file | ✅ | `DemoRecordingsTest` |
+| Login plugin skipped in demo mode (future setup) | ✅ in tests (post-demo has no login) | `DemoRoutingEngineStackTest` |
+| No new library | ✅ B uses only Ktor | Code review (`ktor-client-mock` is there only for option A) |
+
+**Total:** 75/75 tests pass, lint has 0 errors, debug and release builds pass. Emulator screenshots: `evidence/toggle-01-live.png` to `toggle-04-back-to-live.png`.
+
+**How to check it yourself:** install the debug build (`./gradlew installDebug`), open the app, and flip **Demo mode** at the top. On: three `[DEMO]` articles, even in airplane mode. Off: live articles, or "No internet connection" in airplane mode.
+
+**Limits:** "works in KMP" is proved by checking the code uses no Android or Java APIs, not by compiling it for iOS. Post-demo has no response cache, so the cache problem in 7.3 (Q2) does not show here; the Employee App will need to clear `HttpCache` when the switch changes.
 
 **Not tested yet:** automatic retries (the app does not use them today), timeouts combined with the fake delay, very large uploads (the body is kept in memory when a sample needs it), and switching modes while requests are running.
 
@@ -361,8 +390,8 @@ Nothing here has been built in the Employee App. This is the plan for the POC.
    - In `CoreModule.createKtorfit`, wrap the OkHttp engine with the demo engine. That covers the NORMAL, ENCRYPTED, UNAUTHORIZED and STATUS clients.
    - Wrap `EmilHttpClient`'s engine the same way.
    - Do **not** wrap the DYNATRACE client. Turn analytics off in demo mode instead.
-3. **Switch:** a new feature flag `Core.demoMode.enabled`, off by default, shown in the developer menu, and read on every request. How a user turns it on is part of GTP-27635.
-4. **Sample files:** in a debug/qa-only folder of `:intune`, so release builds contain none. Made-up data only.
+3. **Switch:** a new feature flag `Core.demoMode.enabled`, off by default, shown in the developer menu, and read on every request. Flipping it clears the old screen data and reloads, as the post-demo toggle does (section 7.4). How a user turns it on is part of GTP-27635.
+4. **Sample files:** in a debug/qa-only folder of `:intune`, so release builds contain none (post-demo does this with `src/debug/assets`, section 7.4). Made-up data only.
 5. **Login, encryption and signing:**
    - Today: nothing to change. They are in OkHttp and are skipped.
    - Future Ktor setup: the login, signing and encryption plugins skip while demo mode is on.
