@@ -65,8 +65,9 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.ktorfit.lib)
-    // GTP-27971 experiment A only: MockEngine in production code (see docs/research).
-    implementation(libs.ktor.client.mock)
+    // GTP-27971 demo client (MockEngine): debug builds only, so release contains no test library.
+    debugImplementation(libs.ktor.client.mock)
+    testImplementation(libs.ktor.client.mock)
     ksp(libs.ktorfit.ksp)
     // Test-only Ktorfit APIs for the GTP-27971 body experiments.
     kspTest(libs.ktorfit.ksp)
