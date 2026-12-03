@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.sam.postsdemo.BuildConfig
 import com.sam.postsdemo.di.ServiceLocator
 import com.sam.postsdemo.domain.repository.PostRepository
 import com.sam.postsdemo.domain.utils.Resource
@@ -93,7 +92,7 @@ class PostsViewModel(
             initializer {
                 PostsViewModel(
                     repository = ServiceLocator.postRepository,
-                    demoMode = if (BuildConfig.DEBUG) ServiceLocator.demoMode else null
+                    demoMode = if (ServiceLocator.isDemoAvailable) ServiceLocator.demoMode else null
                 )
             }
         }

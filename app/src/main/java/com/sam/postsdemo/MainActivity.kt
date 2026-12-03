@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // GTP-27971: start in demo mode with `--ez demo true` (debug only). The "Demo mode" switch on screen flips it later.
-        if (BuildConfig.DEBUG && intent.getBooleanExtra("demo", false)) {
+        if (ServiceLocator.isDemoAvailable && intent.getBooleanExtra("demo", false)) {
             ServiceLocator.demoMode.isEnabled = true
         }
         setContent {
