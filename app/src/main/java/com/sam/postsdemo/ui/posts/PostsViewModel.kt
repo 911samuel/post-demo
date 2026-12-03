@@ -10,6 +10,7 @@ import com.sam.postsdemo.di.ServiceLocator
 import com.sam.postsdemo.domain.repository.PostRepository
 import com.sam.postsdemo.domain.utils.Resource
 import com.sam.postsdemo.experiments.common.DemoModeSwitch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +33,8 @@ class PostsViewModel(
         )
     )
     val uiState: StateFlow<PostsUiState> = _uiState.asStateFlow()
+
+    private var fetchJob: Job? = null
 
     init {
         loadPosts()
@@ -56,8 +59,10 @@ class PostsViewModel(
         fetch(isRefresh = true)
     }
 
+    /** The latest load wins: a slower, older one (for example from the other demo mode) is cancelled. */
     private fun fetch(isRefresh: Boolean) {
-        viewModelScope.launch {
+        fetchJob?.cancel()
+        fetchJob = viewModelScope.launch {
             when (val result = repository.getPosts()) {
                 is Resource.Success -> _uiState.update { state ->
                     state.copy(

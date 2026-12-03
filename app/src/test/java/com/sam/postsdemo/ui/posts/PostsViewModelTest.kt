@@ -6,7 +6,9 @@ import com.sam.postsdemo.domain.utils.Resource
 import com.sam.postsdemo.experiments.common.DemoModeSwitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -122,6 +124,32 @@ class PostsViewModelTest {
         assertFalse(switch.isEnabled)
         assertEquals(listOf(post), viewModel.uiState.value.posts)
         assertEquals(3, repository.calls)
+    }
+
+    @Test
+    fun `fast toggle - a slow answer from the old mode never overwrites the new mode`() = runTest(dispatcher) {
+        val demoPost = Post(900001, "[DEMO] Sample", null, "Demo recordings")
+        val switch = DemoModeSwitch(initial = false)
+        val repository = object : PostRepository {
+            override suspend fun getPosts(): Resource<List<Post>> =
+                if (switch.isEnabled) {
+                    delay(400)
+                    Resource.Success(listOf(demoPost))
+                } else {
+                    delay(10)
+                    Resource.Success(listOf(post))
+                }
+        }
+        val viewModel = PostsViewModel(repository, switch)
+        advanceUntilIdle()
+
+        viewModel.setDemoMode(true)
+        advanceTimeBy(100)
+        viewModel.setDemoMode(false)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isDemoMode)
+        assertEquals(listOf(post), viewModel.uiState.value.posts)
     }
 
     @Test

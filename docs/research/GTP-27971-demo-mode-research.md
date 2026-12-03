@@ -41,7 +41,7 @@ Labels used below: **[Fact]** = checked in code or official docs. **[Assumption]
 - Studied the Employee App without changing it (section 3).
 - Compared five approaches and five ready-made libraries (sections 5–6).
 - Built four approaches and tested them: 67 automated tests, plus a run on a phone emulator (section 7).
-- Built every benefit of the chosen option B into the running app, including an on-screen demo switch, and tested each one: 75 tests in total (section 7.4).
+- Built every benefit of the chosen option B into the running app, including an on-screen demo switch, and tested each one: 76 tests in total (section 7.4).
 
 **[Recommendation] Option B: a "demo switch" engine inside Ktor.** It sits in front of the real network. In demo mode it answers from the sample files, or blocks the request. With demo mode off, it passes every request on unchanged.
 - It meets all three ticket rules.
@@ -312,7 +312,7 @@ Goal: every benefit we claim for B is built into post-demo and has a test. No be
 | Rule 1: configured request gets its sample through Ktor | ✅ | `DemoRoutingEngineTest` (AC1); emulator |
 | Rule 2: nothing reaches the backend; unknown requests blocked (503) | ✅ | `DemoRoutingEngineTest` (AC2); emulator in airplane mode |
 | Rule 3: demo off works like before | ✅ | `DemoRoutingEngineTest` (AC3); emulator |
-| **Switch on and off while the app runs** | ✅ **new:** a "Demo mode" switch at the top of the screen (debug builds only). It flips the switch and reloads the list; old posts are cleared first so live and demo data never mix | `PostsViewModelTest` (4 new tests); emulator: live → demo → live with no restart |
+| **Switch on and off while the app runs** | ✅ **new:** a "Demo mode" switch at the top of the screen (debug builds only). It flips the switch and reloads the list; old posts are cleared first, and a newer load cancels an older one, so live and demo data never mix (found in review: a slow demo answer could overwrite live data after a fast toggle) | `PostsViewModelTest` (5 new tests, one for the fast toggle); emulator: live → demo → live with no restart |
 | Encryption and login in OkHttp are skipped | ✅ (engine below Ktor) | `DemoRoutingEngineTest` (fake encryption step never runs) |
 | **Works in shared KMP code** | ✅ **new:** engine and sample reader import only Ktor, kotlinx and Kotlin. Fixed one JVM-only use: `@Volatile` now comes from `kotlin.concurrent` | `DemoRoutingEngineBenefitsTest` (fails on any `java.`/`android.` use; it caught the `@Volatile`) |
 | **No memory growth** | ✅ | `DemoRoutingEngineBenefitsTest`: the engine has no list or map fields; 200 demo calls, backend 0 |
@@ -325,13 +325,13 @@ Goal: every benefit we claim for B is built into post-demo and has a test. No be
 | Login plugin skipped in demo mode (future setup) | ✅ in tests (post-demo has no login) | `DemoRoutingEngineStackTest` |
 | No new library | ✅ B uses only Ktor | Code review (`ktor-client-mock` is there only for option A) |
 
-**Total:** 75/75 tests pass, lint has 0 errors, debug and release builds pass. Emulator screenshots: `evidence/toggle-01-live.png` to `toggle-04-back-to-live.png`.
+**Total:** 76/76 tests pass, lint has 0 errors, debug and release builds pass. Emulator screenshots: `evidence/toggle-01-live.png` to `toggle-04-back-to-live.png`.
 
 **How to check it yourself:** install the debug build (`./gradlew installDebug`), open the app, and flip **Demo mode** at the top. On: three `[DEMO]` articles, even in airplane mode. Off: live articles, or "No internet connection" in airplane mode.
 
 **Limits:** "works in KMP" is proved by checking the code uses no Android or Java APIs, not by compiling it for iOS. Post-demo has no response cache, so the cache problem in 7.3 (Q2) does not show here; the Employee App will need to clear `HttpCache` when the switch changes.
 
-**Not tested yet:** automatic retries (the app does not use them today), timeouts combined with the fake delay, very large uploads (the body is kept in memory when a sample needs it), and switching modes while requests are running.
+**Not tested yet:** automatic retries (the app does not use them today), timeouts combined with the fake delay, very large uploads (the body is kept in memory when a sample needs it), and switching modes while a request is running inside the engine (the screen now discards the old answer, see 7.4, but the engine finishes that request in the old mode).
 
 **Limits of all tests:** they ran in post-demo with copies of Employee App parts, not the real classes. Nothing ran inside the Employee App.
 
