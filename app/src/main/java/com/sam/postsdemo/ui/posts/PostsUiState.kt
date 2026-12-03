@@ -6,5 +6,7 @@ data class PostsUiState(
     val posts: List<Post> = emptyList(),
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val showDemoToggle: Boolean = false,
+    val isDemoMode: Boolean = false
 )

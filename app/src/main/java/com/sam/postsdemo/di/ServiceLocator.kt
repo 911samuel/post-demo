@@ -17,7 +17,7 @@ import java.io.FileNotFoundException
 
 object ServiceLocator {
 
-    /** GTP-27971 experiment B, wired for a manual run only. Off unless a debug build is launched with `--ez demo true`. */
+    /** GTP-27971 option B switch. Debug builds only: launch with `--ez demo true` or use the on-screen toggle. */
     val demoMode = DemoModeSwitch(initial = false)
 
     lateinit var assets: AssetManager

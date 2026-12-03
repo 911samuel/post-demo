@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // GTP-27971 experiment: `adb shell am start -n com.sam.postsdemo/.MainActivity --ez demo true` (debug only).
+        // GTP-27971: start in demo mode with `--ez demo true` (debug only). The "Demo mode" switch on screen flips it later.
         if (BuildConfig.DEBUG && intent.getBooleanExtra("demo", false)) {
             ServiceLocator.demoMode.isEnabled = true
         }

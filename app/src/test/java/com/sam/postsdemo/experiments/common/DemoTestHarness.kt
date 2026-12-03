@@ -16,8 +16,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.io.File
 
-/** The real bundled recordings in src/main/assets (unit tests run with the module dir as working dir). */
-val bundledAssets = AssetReader { path -> File("src/main/assets/$path").takeIf { it.isFile }?.readBytes() }
+/** The real bundled recordings in src/debug/assets (debug builds only; unit tests run with the module dir as working dir). */
+val bundledAssets = AssetReader { path -> File("src/debug/assets/$path").takeIf { it.isFile }?.readBytes() }
 
 fun inMemoryAssets(files: Map<String, String>) = AssetReader { path -> files[path]?.encodeToByteArray() }
 
