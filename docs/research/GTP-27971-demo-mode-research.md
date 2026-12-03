@@ -412,6 +412,22 @@ Ktorfit API call → DemoSwitchingApi
 - Demo answers carry the `X-Demo-Recording` header and `Cache-Control: no-store`.
 - The demo client and the sample files exist only in debug/QA builds.
 
+**How one request is handled** (the same diagram as in the team summary and the Q&A):
+
+```mermaid
+flowchart LR
+    req["App asks for data"] --> sel{"Demo mode on?"}
+    sel -- off --> live["<b>Real client (OkHttp)</b><br/>Exactly as today"] --> backend["Real backend"]
+    sel -- on --> demo
+    subgraph debugqa ["Debug and QA builds only"]
+        demo["<b>Demo client (MockEngine)</b><br/>No network at all"]
+        demo --> sample["Saved sample"]
+        demo --> blocked["Blocked (503)"]
+    end
+```
+
+The switch is read on every call, so demo mode changes without a restart.
+
 **Why A (under the constraint):**
 1. It is the only option with **no demo code in the live path**. B, C and D all sit in it.
 2. It meets all three ticket rules (tested and seen on the emulator). Rule 3 holds by design.
