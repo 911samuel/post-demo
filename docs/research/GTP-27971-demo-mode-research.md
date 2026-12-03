@@ -379,6 +379,21 @@ Goal: every benefit we claim for B is built into post-demo and has a test. No be
 
 **Rejected:** C (fragile internals, no gain over B), D as the main path (Android-only, order-sensitive), E (not through Ktor), all ready-made libraries (made for tests, OkHttp-only). A remains a backup if demo mode is only ever chosen at app start.
 
+### 9.1 What about automated tests? MockEngine is fine there
+
+Rejecting A is about **demo mode inside the app**, not about tests. In test code, MockEngine's weaknesses do not matter: it is a test library used in tests, a test lasts seconds so its request history does not grow (and is useful for checking which requests were made), and tests should not reach the real network anyway. **[Fact]** The Employee App's tests already use `MockEngine` and `MockWebServer`.
+
+**[Recommendation]** Use the right tool for each job:
+
+| Job | Tool | Why |
+|---|---|---|
+| Demo mode in the app (QA and devs, by hand) | **B** | Not a test library, switches at runtime, flat memory, blocks unknown requests |
+| UI tests of one screen's states (loading, empty, error, edge inputs) | **MockEngine**, in test code | Answers written inline per test, request history to assert on, existing pattern |
+| UI tests that check demo mode itself (smoke tests of whole flows) | **B, switched on** | Tests exactly what QA uses; just turn the flag on, no change to how clients are created |
+| UI tests of error screens in today's app | **MockWebServer** | Keeps the full OkHttp chain, including the error check. MockEngine skips it, like B (Q1) |
+
+**Share the sample files.** `DemoRecordings` does not care which engine reads it: in post-demo, option A's MockEngine and option B already read the same manifest. Tests and demo mode can use one set of recorded answers, so there is one thing to keep up to date.
+
 ---
 
 ## 10. How it would fit into the Employee App
