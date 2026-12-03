@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlin.concurrent.Volatile
 
 /** Bundled recording manifest, `assets/demo/manifest.json`. */
 @Serializable
